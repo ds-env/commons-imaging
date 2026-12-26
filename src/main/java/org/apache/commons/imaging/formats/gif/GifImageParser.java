@@ -65,6 +65,7 @@ public class GifImageParser extends AbstractImageParser<GifImagingParameters> im
     private static final int GRAPHIC_CONTROL_EXTENSION = EXTENSION_CODE << 8 | 0xf9;
     private static final int COMMENT_EXTENSION = 0xfe;
     private static final int PLAIN_TEXT_EXTENSION = 0x01;
+    private static final int PLAIN_TEXT_COMPLETE_CODE = EXTENSION_CODE << 8 | PLAIN_TEXT_EXTENSION;
     private static final int XMP_EXTENSION = 0xff;
     private static final int TERMINATOR_BYTE = 0x3b;
     private static final int APPLICATION_EXTENSION_LABEL = 0xff;
@@ -155,29 +156,32 @@ public class GifImageParser extends AbstractImageParser<GifImagingParameters> im
         return filteredBlocks;
     }
 
+    /**
+     * Finds all images with their Graphic Control Extensions. The extension is optional and applies only to the next image or plain text block (GIF89a, section
+     * 23).
+     */
     private List<GifImageData> findAllImageData(final GifImageContents imageContents) throws ImagingException {
-        final List<ImageDescriptor> descriptors = findAllBlocks(imageContents.blocks, IMAGE_SEPARATOR);
-
-        if (descriptors.isEmpty()) {
-            throw new ImagingException("GIF: Couldn't read Image Descriptor");
-        }
-
-        final List<GraphicControlExtension> gcExtensions = findAllBlocks(imageContents.blocks, GRAPHIC_CONTROL_EXTENSION);
-
-        if (!gcExtensions.isEmpty() && gcExtensions.size() != descriptors.size()) {
-            throw new ImagingException("GIF: Invalid amount of Graphic Control Extensions");
-        }
-
-        final List<GifImageData> imageData = Allocator.arrayList(descriptors.size());
-        for (int i = 0; i < descriptors.size(); i++) {
-            final ImageDescriptor descriptor = descriptors.get(i);
-            if (descriptor == null) {
-                throw new ImagingException(String.format("GIF: Couldn't read Image Descriptor of image number %d", i));
+        final List<GifImageData> imageData = new ArrayList<>();
+        GraphicControlExtension gce = null;
+        for (final GifBlock block : imageContents.blocks) {
+            switch (block.blockCode) {
+            case GRAPHIC_CONTROL_EXTENSION:
+                gce = (GraphicControlExtension) block;
+                break;
+            case IMAGE_SEPARATOR:
+                imageData.add(new GifImageData((ImageDescriptor) block, gce));
+                gce = null;
+                break;
+            case PLAIN_TEXT_COMPLETE_CODE:
+                gce = null;
+                break;
+            default:
+                break;
             }
+        }
 
-            final GraphicControlExtension gce = gcExtensions.isEmpty() ? null : gcExtensions.get(i);
-
-            imageData.add(new GifImageData(descriptor, gce));
+        if (imageData.isEmpty()) {
+            throw new ImagingException("GIF: Couldn't read Image Descriptor");
         }
 
         return imageData;
@@ -193,15 +197,7 @@ public class GifImageParser extends AbstractImageParser<GifImagingParameters> im
     }
 
     private GifImageData findFirstImageData(final GifImageContents imageContents) throws ImagingException {
-        final ImageDescriptor descriptor = (ImageDescriptor) findBlock(imageContents.blocks, IMAGE_SEPARATOR);
-
-        if (descriptor == null) {
-            throw new ImagingException("GIF: Couldn't read Image Descriptor");
-        }
-
-        final GraphicControlExtension gce = (GraphicControlExtension) findBlock(imageContents.blocks, GRAPHIC_CONTROL_EXTENSION);
-
-        return new GifImageData(descriptor, gce);
+        return findAllImageData(imageContents).get(0);
     }
 
     @Override
@@ -470,8 +466,10 @@ public class GifImageParser extends AbstractImageParser<GifImagingParameters> im
         final List<GifImageData> imageData = findAllImageData(imageContents);
         final List<GifImageMetadataItem> metadataItems = Allocator.arrayList(imageData.size());
         for (final GifImageData id : imageData) {
-            final DisposalMethod disposalMethod = createDisposalMethodFromIntValue(id.gce.dispose);
-            metadataItems.add(new GifImageMetadataItem(id.gce.delay, id.descriptor.imageLeftPosition, id.descriptor.imageTopPosition, disposalMethod));
+            // without a Graphic Control Extension, the image has no delay and no disposal method
+            final int delay = id.gce == null ? 0 : id.gce.delay;
+            final DisposalMethod disposalMethod = id.gce == null ? DisposalMethod.UNSPECIFIED : createDisposalMethodFromIntValue(id.gce.dispose);
+            metadataItems.add(new GifImageMetadataItem(delay, id.descriptor.imageLeftPosition, id.descriptor.imageTopPosition, disposalMethod));
         }
         return new GifImageMetadata(bhi.logicalScreenWidth, bhi.logicalScreenHeight, metadataItems);
     }

@@ -24,8 +24,10 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.stream.Stream;
 
@@ -43,6 +45,28 @@ class GifReadTest extends AbstractGifTest {
 
     public static Stream<File> animatedImageData() throws Exception {
         return getAnimatedGifImages().stream();
+    }
+
+    /** Creates a GIF of 2 x 1 pixels with the colors red, green, blue and black. */
+    private static byte[] createGif(final byte[]... blocks) throws IOException {
+        final ByteArrayOutputStream out = new ByteArrayOutputStream();
+        out.write("GIF89a".getBytes(StandardCharsets.US_ASCII));
+        out.write(new byte[] { 2, 0, 1, 0, (byte) 0x91, 0, 0 });
+        out.write(new byte[] { -1, 0, 0, 0, -1, 0, 0, 0, -1, 0, 0, 0 });
+        for (final byte[] block : blocks) {
+            out.write(block);
+        }
+        out.write(0x3b);
+        return out.toByteArray();
+    }
+
+    /** Creates an image of 2 x 1 pixels from LZW codes of 3 bits; 4 is the clear code, 5 the end code. */
+    private static byte[] createImage(final int... codes) {
+        int bits = 0;
+        for (int i = 0; i < codes.length; i++) {
+            bits |= codes[i] << 3 * i;
+        }
+        return new byte[] { 0x2c, 0, 0, 0, 0, 2, 0, 1, 0, 0, 2, 2, (byte) bits, (byte) (bits >> 8), 0 };
     }
 
     public static Stream<File> data() throws Exception {
@@ -199,5 +223,37 @@ class GifReadTest extends AbstractGifTest {
         final File file = TestResources.resourceToFile("/images/gif/IMAGING-318/clusterfuzz-testcase-minimized-ImagingGifFuzzer-5005192379629568");
         final GifImageParser parser = new GifImageParser();
         assertThrows(ImagingException.class, () -> parser.getBufferedImage(ByteSource.file(file), new GifImagingParameters()));
+    }
+
+    @Test
+    void testGraphicControlExtensionBeforePlainText() throws IOException {
+        final byte[] redTransparent = { 0x21, (byte) 0xf9, 4, 1, 0, 0, 0, 0 };
+        final byte[] plainText = { 0x21, 0x01, 12, 0, 0, 0, 0, 2, 0, 1, 0, 1, 1, 0, 1, 1, 'a', 0 };
+        final byte[] gif = createGif(redTransparent, plainText, createImage(4, 0, 1, 5));
+
+        // the extension applies to the text only
+        assertEquals(0xffff0000, Imaging.getBufferedImage(gif).getRGB(0, 0));
+        assertEquals(0xffff0000, Imaging.getAllBufferedImages(gif).get(0).getRGB(0, 0));
+        assertEquals(1, ((GifImageMetadata) Imaging.getMetadata(gif)).getItems().size());
+    }
+
+    @Test
+    void testGraphicControlExtensionBeforeSecondImage() throws IOException {
+        final byte[] redTransparent = { 0x21, (byte) 0xf9, 4, 9, 7, 0, 0, 0 }; // delay 7, restore to background
+        final byte[] gif = createGif(createImage(4, 0, 1, 5), redTransparent, createImage(4, 0, 1, 5));
+
+        assertEquals(0xffff0000, Imaging.getBufferedImage(gif).getRGB(0, 0));
+        final List<BufferedImage> images = Imaging.getAllBufferedImages(gif);
+        assertEquals(2, images.size());
+        assertEquals(0xffff0000, images.get(0).getRGB(0, 0));
+        assertEquals(0, images.get(1).getRGB(0, 0) >>> 24);
+        assertEquals(0xff00ff00, images.get(1).getRGB(1, 0));
+
+        final List<GifImageMetadataItem> items = ((GifImageMetadata) Imaging.getMetadata(gif)).getItems();
+        assertEquals(2, items.size());
+        assertEquals(0, items.get(0).getDelay());
+        assertEquals(DisposalMethod.UNSPECIFIED, items.get(0).getDisposalMethod());
+        assertEquals(7, items.get(1).getDelay());
+        assertEquals(DisposalMethod.RESTORE_TO_BACKGROUND, items.get(1).getDisposalMethod());
     }
 }
