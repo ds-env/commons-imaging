@@ -205,7 +205,7 @@ public class PngImageParser extends AbstractImageParser<PngImagingParameters> im
         final List<PngChunk> tRNSs = filterChunks(chunks, ChunkType.tRNS);
         if (!tRNSs.isEmpty()) {
             final PngChunk pngChunktRNS = tRNSs.get(0);
-            abstractTransparencyFilter = getTransparencyFilter(pngChunkIHDR.getPngColorType(), pngChunktRNS);
+            abstractTransparencyFilter = getTransparencyFilter(pngChunkIHDR.getPngColorType(), pngChunkIHDR.getBitDepth(), pngChunktRNS);
         }
 
         ICC_Profile iccProfile = null;
@@ -597,13 +597,13 @@ public class PngImageParser extends AbstractImageParser<PngImagingParameters> im
         return "Png-Custom";
     }
 
-    private AbstractTransparencyFilter getTransparencyFilter(final PngColorType pngColorType, final PngChunk pngChunktRNS)
+    private AbstractTransparencyFilter getTransparencyFilter(final PngColorType pngColorType, final int bitDepth, final PngChunk pngChunktRNS)
             throws ImagingException, IOException {
         switch (pngColorType) {
         case GREYSCALE: // 1,2,4,8,16 Each pixel is a grayscale sample.
-            return new TransparencyFilterGrayscale(pngChunktRNS.getBytes());
+            return new TransparencyFilterGrayscale(pngChunktRNS.getBytes(), bitDepth);
         case TRUE_COLOR: // 8,16 Each pixel is an R,G,B triple.
-            return new TransparencyFilterTrueColor(pngChunktRNS.getBytes());
+            return new TransparencyFilterTrueColor(pngChunktRNS.getBytes(), bitDepth);
         case INDEXED_COLOR: // 1,2,4,8 Each pixel is a palette index;
             return new TransparencyFilterIndexedColor(pngChunktRNS.getBytes());
         case GREYSCALE_WITH_ALPHA: // 8,16 Each pixel is a grayscale sample,

@@ -27,29 +27,55 @@ import org.apache.commons.imaging.ImagingException;
  * Transparency filter for true color PNG images.
  */
 public final class TransparencyFilterTrueColor extends AbstractTransparencyFilter {
-    private final int transparentColor;
+    private final int transparentRed;
+    private final int transparentGreen;
+    private final int transparentBlue;
 
     /**
-     * Constructs a new transparency filter for true color images.
+     * Constructs a new transparency filter for true color images with 8 bits per sample.
      *
      * @param bytes The transparency chunk data.
      * @throws IOException Thrown if an I/O error occurs.
      */
     public TransparencyFilterTrueColor(final byte[] bytes) throws IOException {
+        this(bytes, 8);
+    }
+
+    /**
+     * Constructs a new transparency filter for true color images.
+     *
+     * @param bytes    The transparency chunk data.
+     * @param bitDepth The bit depth of the image; higher bits of the transparent color are ignored.
+     * @throws IOException Thrown if an I/O error occurs.
+     * @since 1.0.0-alpha7
+     */
+    public TransparencyFilterTrueColor(final byte[] bytes, final int bitDepth) throws IOException {
         super(bytes);
 
         final ByteArrayInputStream is = new ByteArrayInputStream(bytes);
-        final int transparentRed = read2Bytes("transparentRed", is, "tRNS: Missing transparentColor", getByteOrder());
-        final int transparentGreen = read2Bytes("transparentGreen", is, "tRNS: Missing transparentColor", getByteOrder());
-        final int transparentBlue = read2Bytes("transparentBlue", is, "tRNS: Missing transparentColor", getByteOrder());
-
-        transparentColor = (0xff & transparentRed) << 16 | (0xff & transparentGreen) << 8 | (0xff & transparentBlue) << 0;
-
+        final int mask = (1 << bitDepth) - 1;
+        transparentRed = read2Bytes("transparentRed", is, "tRNS: Missing transparentColor", getByteOrder()) & mask;
+        transparentGreen = read2Bytes("transparentGreen", is, "tRNS: Missing transparentColor", getByteOrder()) & mask;
+        transparentBlue = read2Bytes("transparentBlue", is, "tRNS: Missing transparentColor", getByteOrder()) & mask;
     }
 
     @Override
     public int filter(final int rgb, final int sample) throws ImagingException, IOException {
-        if ((0x00ffffff & rgb) == transparentColor) {
+        return filter(rgb, rgb >> 16 & 0xff, rgb >> 8 & 0xff, rgb & 0xff);
+    }
+
+    /**
+     * Applies the filter to a pixel, comparing its samples in the bit depth of the image.
+     *
+     * @param rgb   The RGB color value.
+     * @param red   The unscaled red sample.
+     * @param green The unscaled green sample.
+     * @param blue  The unscaled blue sample.
+     * @return The RGB color value, or 0 if the pixel is transparent.
+     * @since 1.0.0-alpha7
+     */
+    public int filter(final int rgb, final int red, final int green, final int blue) {
+        if (red == transparentRed && green == transparentGreen && blue == transparentBlue) {
             return 0x00;
         }
 

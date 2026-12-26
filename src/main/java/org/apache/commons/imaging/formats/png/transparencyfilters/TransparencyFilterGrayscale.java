@@ -36,10 +36,22 @@ public final class TransparencyFilterGrayscale extends AbstractTransparencyFilte
      * @throws IOException Thrown if an I/O error occurs.
      */
     public TransparencyFilterGrayscale(final byte[] bytes) throws IOException {
+        this(bytes, 16);
+    }
+
+    /**
+     * Constructs a new transparency filter for grayscale images.
+     *
+     * @param bytes    The transparency chunk data.
+     * @param bitDepth The bit depth of the image; higher bits of the transparent color are ignored.
+     * @throws IOException Thrown if an I/O error occurs.
+     * @since 1.0.0-alpha7
+     */
+    public TransparencyFilterGrayscale(final byte[] bytes, final int bitDepth) throws IOException {
         super(bytes);
 
         final ByteArrayInputStream is = new ByteArrayInputStream(bytes);
-        transparentColor = read2Bytes("transparentColor", is, "tRNS: Missing transparentColor", getByteOrder());
+        transparentColor = read2Bytes("transparentColor", is, "tRNS: Missing transparentColor", getByteOrder()) & (1 << bitDepth) - 1;
     }
 
     @Override

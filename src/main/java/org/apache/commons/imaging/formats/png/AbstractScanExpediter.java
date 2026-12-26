@@ -32,6 +32,7 @@ import org.apache.commons.imaging.formats.png.scanlinefilters.ScanlineFilterPaet
 import org.apache.commons.imaging.formats.png.scanlinefilters.ScanlineFilterSub;
 import org.apache.commons.imaging.formats.png.scanlinefilters.ScanlineFilterUp;
 import org.apache.commons.imaging.formats.png.transparencyfilters.AbstractTransparencyFilter;
+import org.apache.commons.imaging.formats.png.transparencyfilters.TransparencyFilterTrueColor;
 
 abstract class AbstractScanExpediter {
 
@@ -105,7 +106,8 @@ abstract class AbstractScanExpediter {
             int rgb = getPixelRgb(sample, sample, sample);
 
             if (abstractTransparencyFilter != null) {
-                rgb = abstractTransparencyFilter.filter(rgb, sample);
+                // tRNS holds an unscaled sample, before gamma correction
+                rgb = abstractTransparencyFilter.filter(rgb, bitParser.getSample(pixelIndexInScanline, 0));
             }
 
             return rgb;
@@ -120,7 +122,9 @@ abstract class AbstractScanExpediter {
             int rgb = getPixelRgb(red, green, blue);
 
             if (abstractTransparencyFilter != null) {
-                rgb = abstractTransparencyFilter.filter(rgb, -1);
+                // tRNS holds unscaled samples
+                rgb = ((TransparencyFilterTrueColor) abstractTransparencyFilter).filter(rgb, bitParser.getSample(pixelIndexInScanline, 0),
+                        bitParser.getSample(pixelIndexInScanline, 1), bitParser.getSample(pixelIndexInScanline, 2));
             }
 
             if (gammaCorrection != null) {
