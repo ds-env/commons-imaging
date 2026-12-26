@@ -159,7 +159,9 @@ public final class MyLzwDecompressor {
                     if (written >= expectedLength) {
                         break;
                     }
-                    code = getNextCode(mbis);
+                    do {
+                        code = getNextCode(mbis);
+                    } while (code == clearCode); // a clear code may follow another one
 
                     if (code == eoiCode) {
                         break;
